@@ -61,6 +61,8 @@ pub struct App {
     /// How long the scan took, once it is done.
     pub finished: Option<Duration>,
     pub should_quit: bool,
+    /// Counts redraws, to animate the spinner.
+    pub tick: usize,
     rows: Vec<Row>,
     /// Until the user moves, the selection stays on the first row.
     moved: bool,
@@ -86,6 +88,7 @@ impl App {
             selected: 0,
             finished: None,
             should_quit: false,
+            tick: 0,
             rows: Vec::new(),
             moved: false,
             saved: None,

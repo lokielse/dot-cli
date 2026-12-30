@@ -4,5 +4,8 @@ pub mod app;
 pub mod cli;
 pub mod format;
 pub mod model;
+pub mod palette;
+mod palette_data;
 pub mod plain;
 pub mod scan;
+pub mod ui;
