@@ -183,9 +183,10 @@ fn unwritable_output_is_an_error() {
         .stderr("dot: missing/report.json: No such file or directory\n");
 }
 
-/// Runs `dot` in a pseudo-terminal, types `input` and returns the raw output.
+/// Runs `dot` in a pseudo-terminal and returns the raw output. Types each key
+/// once the text before it has appeared.
 #[cfg(target_os = "macos")]
-fn in_terminal(dir: &Path, input: &str) -> String {
+fn in_terminal(dir: &Path, steps: &[(&str, &str)]) -> String {
     use std::io::Write;
     let mut child = std::process::Command::new("script")
         .args(["-q", "/dev/null", "sh", "-c"])
@@ -197,18 +198,19 @@ fn in_terminal(dir: &Path, input: &str) -> String {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    for key in input.chars() {
-        std::thread::sleep(std::time::Duration::from_millis(300));
+    let mut stdout = child.stdout.take().unwrap();
+    let mut output = Vec::new();
+    let mut buffer = [0; 4096];
+    for (text, key) in steps {
+        while !String::from_utf8_lossy(&output).contains(text) {
+            let read = stdout.read(&mut buffer).unwrap();
+            assert!(read > 0, "ended before showing {text}");
+            output.extend_from_slice(&buffer[..read]);
+        }
         write!(stdin, "{key}").unwrap();
         stdin.flush().unwrap();
     }
-    let mut output = Vec::new();
-    child
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_end(&mut output)
-        .unwrap();
+    stdout.read_to_end(&mut output).unwrap();
     child.wait().unwrap();
     String::from_utf8_lossy(&output).into_owned()
 }
@@ -217,7 +219,7 @@ fn in_terminal(dir: &Path, input: &str) -> String {
 #[test]
 fn terminal_shows_the_interface_and_is_restored() {
     let dir = project();
-    let output = in_terminal(dir.path(), "\rq");
+    let output = in_terminal(dir.path(), &[("Rust", "\r"), ("a.rs", "q")]);
     assert!(output.contains("\x1b[?1049h"), "{output}");
     assert!(output.contains("a.rs"), "{output}");
     assert!(output.contains("\x1b[?1049l"), "{output}");
