@@ -1,6 +1,6 @@
 //! What a scan measures.
 
-use std::{collections::BTreeMap, ops::AddAssign};
+use std::{cmp::Reverse, collections::BTreeMap, ops::AddAssign};
 
 use tokei::LanguageType;
 
@@ -58,6 +58,17 @@ impl Report {
         let language = self.languages.entry(file.language).or_default();
         language.counts += file.counts;
         language.files.push(file);
+    }
+
+    /// Languages with the most code first.
+    pub fn by_code(&self) -> Vec<(LanguageType, Counts)> {
+        let mut languages: Vec<_> = self
+            .languages
+            .iter()
+            .map(|(language, stat)| (*language, stat.counts))
+            .collect();
+        languages.sort_by_key(|(language, counts)| (Reverse(counts.code), language.name()));
+        languages
     }
 
     pub fn ingest(&mut self, event: ScanEvent) {

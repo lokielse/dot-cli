@@ -65,8 +65,9 @@ impl Scan {
     }
 }
 
-/// Scans `root` in the background. `all` turns every exclusion off.
-pub fn start(root: PathBuf, all: bool) -> Scan {
+/// Scans `root` in the background. `all` turns every exclusion off. `skip` is
+/// a file that is never counted: the one the report goes to.
+pub fn start(root: PathBuf, all: bool, skip: Option<PathBuf>) -> Scan {
     let (sender, events) = mpsc::channel();
     let cancelled = Arc::new(AtomicBool::new(false));
     let stop = Arc::clone(&cancelled);
@@ -80,11 +81,11 @@ pub fn start(root: PathBuf, all: bool) -> Scan {
         } else {
             IgnoreFiles::Apply
         };
-        let found = walk(&root, all, ignore_files, &sender, &stop);
+        let found = walk(&root, all, ignore_files, skip.clone(), &sender, &stop);
         // Rules that leave nothing of the directory the user named are about
         // its surroundings, or hide generated output that was asked for.
         if !found && !all {
-            walk(&root, all, IgnoreFiles::Skip, &sender, &stop);
+            walk(&root, all, IgnoreFiles::Skip, skip, &sender, &stop);
         }
         let _ = finished.set(started.elapsed());
         // Closing the channel tells the receiver that the scan is over.
@@ -109,6 +110,7 @@ fn walk(
     root: &Path,
     all: bool,
     ignore_files: IgnoreFiles,
+    skip: Option<PathBuf>,
     sender: &Sender<ScanEvent>,
     stop: &AtomicBool,
 ) -> bool {
@@ -123,7 +125,9 @@ fn walk(
         .require_git(in_repository)
         .follow_links(false)
         .threads(thread::available_parallelism().map_or(1, |n| n.get()))
-        .filter_entry(move |entry| all || !is_excluded(entry))
+        .filter_entry(move |entry| {
+            skip.as_deref() != Some(entry.path()) && (all || !is_excluded(entry))
+        })
         .build_parallel();
 
     let found = AtomicBool::new(false);
@@ -153,9 +157,9 @@ fn walk(
 }
 
 /// Scans `root` and waits for the result.
-pub fn run(root: PathBuf, all: bool) -> Report {
+pub fn run(root: PathBuf, all: bool, skip: Option<PathBuf>) -> Report {
     let mut report = Report::default();
-    for event in start(root, all).events {
+    for event in start(root, all, skip).events {
         report.ingest(event);
     }
     report
@@ -245,7 +249,7 @@ mod tests {
     }
 
     fn scan(root: &Path, all: bool) -> Report {
-        run(root.to_path_buf(), all)
+        run(root.to_path_buf(), all, None)
     }
 
     #[test]
@@ -383,7 +387,7 @@ mod tests {
     #[test]
     fn elapsed_is_known_when_the_events_end() {
         let dir = tree(&["a.rs"]);
-        let scan = start(dir.path().to_path_buf(), false);
+        let scan = start(dir.path().to_path_buf(), false, None);
         assert_eq!(scan.events.iter().count(), 1);
         assert!(scan.elapsed().is_some());
     }
@@ -392,7 +396,7 @@ mod tests {
     fn cancelled_scan_ends_early() {
         let names: Vec<_> = (0..2000).map(|i| format!("{i}.rs")).collect();
         let dir = tree(&names.iter().map(String::as_str).collect::<Vec<_>>());
-        let scan = start(dir.path().to_path_buf(), false);
+        let scan = start(dir.path().to_path_buf(), false, None);
         scan.cancel();
         assert!(scan.events.iter().count() < 2000);
     }

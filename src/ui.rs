@@ -285,19 +285,16 @@ fn draw_totals(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_donut(frame: &mut Frame, app: &App, body: Rect, depth: Depth) {
-    let mut languages: Vec<_> = app
-        .report
-        .languages
-        .iter()
-        .map(|(language, stat)| (stat.counts.code, *language))
-        .collect();
-    languages.sort_unstable_by_key(|(code, language)| (std::cmp::Reverse(*code), language.name()));
+    let mut languages = app.report.by_code();
     let rest = languages.split_off(DONUT_SLICES.min(languages.len()));
     let mut slices: Vec<(u64, Color)> = languages
         .into_iter()
-        .map(|(code, language)| (code, palette::color(language, depth)))
+        .map(|(language, counts)| (counts.code, palette::color(language, depth)))
         .collect();
-    slices.push((rest.iter().map(|(code, _)| code).sum(), Color::DarkGray));
+    slices.push((
+        rest.iter().map(|(_, counts)| counts.code).sum(),
+        Color::DarkGray,
+    ));
 
     let area = Rect {
         width: donut::WIDTH,

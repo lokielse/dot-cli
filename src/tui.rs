@@ -35,7 +35,7 @@ const INGEST: Duration = Duration::from_millis(8);
 pub fn run(root: PathBuf, all: bool) -> io::Result<()> {
     let home = std::env::home_dir();
     let app = App::new(display_root(&root, home.as_deref()));
-    let scan = scan::start(root, all);
+    let scan = scan::start(root, all, None);
 
     // A failure halfway through may leave the terminal in raw mode.
     let mut terminal = ratatui::try_init().inspect_err(|_| ratatui::restore())?;

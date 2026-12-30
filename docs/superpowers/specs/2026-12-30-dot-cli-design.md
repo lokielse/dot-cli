@@ -16,7 +16,7 @@ OctoCounts report: headline totals, a language donut and a sortable table.
 
 ## Non-goals
 
-- Remote repositories, history, badges, JSON export, config files.
+- Remote repositories, history, badges, config files.
 - Our own language definitions or line-counting rules.
 
 ## Behaviour
@@ -33,6 +33,10 @@ OctoCounts report: headline totals, a language donut and a sortable table.
 - **Colour**: GitHub language colours, legible on dark and light terminals.
 - **Narrow terminals**: hide the donut first, then drop columns.
 - **Not a TTY**: when stdout is piped, print a plain-text table and exit.
+- **JSON and files** (added on request): `--json` prints JSON; `-o FILE` writes
+  the report to a file, as JSON when the name ends in `.json` or with `--json`,
+  otherwise as the plain-text table. Neither opens the TUI. The output file is
+  never counted.
 - **Errors**: a missing path prints a message to stderr and exits non-zero.
   Unreadable files are skipped and their number is shown. The terminal is always
   restored, including on panic.
@@ -46,6 +50,8 @@ OctoCounts report: headline totals, a language donut and a sortable table.
 - Tests and docs are counted.
 - `--all` turns all of these exclusions off.
 - The path the user names is always scanned, even if its own name is excluded.
+  Ignore rules that would leave nothing of it are dropped. Inside a Git
+  repository, rules from outside the repository do not apply.
 
 ## Approaches
 

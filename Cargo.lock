@@ -605,6 +605,8 @@ dependencies = [
  "ignore",
  "predicates",
  "ratatui",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokei",
  "unicode-width",

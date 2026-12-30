@@ -122,6 +122,67 @@ fn closed_pipe_is_not_a_panic() {
     assert_eq!(errors, "");
 }
 
+fn json(text: &str) -> serde_json::Value {
+    serde_json::from_str(text).unwrap()
+}
+
+fn expected_json() -> serde_json::Value {
+    serde_json::json!({
+        "total": { "files": 2, "lines": 5, "code": 3, "comments": 1, "blanks": 1 },
+        "languages": [
+            { "name": "Rust", "percent": 66.67, "files": 1, "lines": 4, "code": 2, "comments": 1, "blanks": 1 },
+            { "name": "Shell", "percent": 33.33, "files": 1, "lines": 1, "code": 1, "comments": 0, "blanks": 0 },
+        ],
+        "unreadable": 0,
+    })
+}
+
+#[test]
+fn json_goes_to_stdout() {
+    let dir = project();
+    let text = stdout(dot(dir.path(), &["--json"]));
+    assert_eq!(json(&text), expected_json());
+    assert!(text.ends_with("}\n"));
+}
+
+#[test]
+fn json_of_an_empty_directory_is_still_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let report = json(&stdout(dot(dir.path(), &["--json"])));
+    assert_eq!(report["total"]["code"], 0);
+    assert_eq!(report["languages"], serde_json::json!([]));
+}
+
+#[test]
+fn json_file_is_written_and_never_counts_itself() {
+    let dir = project();
+    let file = dir.path().join("report.json");
+    // The second run finds the report of the first one.
+    for _ in 0..2 {
+        assert_eq!(stdout(dot(dir.path(), &["-o", "report.json"])), "");
+        assert_eq!(json(&fs::read_to_string(&file).unwrap()), expected_json());
+    }
+}
+
+#[test]
+fn other_file_names_get_the_table_unless_json_is_asked_for() {
+    let dir = project();
+    let table = stdout(dot(dir.path(), &[]));
+    let file = dir.path().join("report.txt");
+    dot(dir.path(), &["--output", "report.txt"]).success();
+    assert_eq!(fs::read_to_string(&file).unwrap(), table);
+    dot(dir.path(), &["--json", "--output", "report.txt"]).success();
+    assert_eq!(json(&fs::read_to_string(&file).unwrap()), expected_json());
+}
+
+#[test]
+fn unwritable_output_is_an_error() {
+    let dir = project();
+    dot(dir.path(), &["-o", "missing/report.json"])
+        .code(1)
+        .stderr("dot: missing/report.json: No such file or directory\n");
+}
+
 /// Runs `dot` in a pseudo-terminal, types `input` and returns the raw output.
 #[cfg(target_os = "macos")]
 fn in_terminal(dir: &Path, input: &str) -> String {
@@ -166,4 +227,21 @@ fn terminal_shows_the_interface_and_is_restored() {
         settings.contains(" icanon") && settings.contains(" echo "),
         "{settings}"
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn json_does_not_open_the_interface_in_a_terminal() {
+    let dir = project();
+    let output = std::process::Command::new("script")
+        .args(["-q", "/dev/null"])
+        .arg(assert_cmd::cargo::cargo_bin("dot"))
+        .arg("--json")
+        .current_dir(dir.path())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&output.stdout);
+    assert!(output.contains("\"languages\""), "{output}");
+    assert!(!output.contains("\x1b[?1049h"), "{output}");
 }

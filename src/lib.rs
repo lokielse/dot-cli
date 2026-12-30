@@ -3,6 +3,7 @@
 pub mod app;
 pub mod cli;
 pub mod format;
+pub mod json;
 pub mod model;
 pub mod palette;
 mod palette_data;

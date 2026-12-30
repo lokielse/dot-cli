@@ -1,9 +1,6 @@
 //! The report as plain text, for pipes and files.
 
-use std::{
-    cmp::Reverse,
-    io::{self, Write},
-};
+use std::io::{self, Write};
 
 use crate::{
     format::{percent, thousands},
@@ -19,14 +16,12 @@ pub fn write_table(report: &Report, out: &mut impl Write) -> io::Result<()> {
         return writeln!(out, "No code found");
     }
 
-    let mut languages: Vec<_> = report.languages.iter().collect();
-    languages.sort_by_key(|(language, stat)| (Reverse(stat.counts.code), language.name()));
-
     let mut rows = vec![HEADERS.map(str::to_owned)];
     rows.extend(
-        languages
+        report
+            .by_code()
             .iter()
-            .map(|(language, stat)| row(language.name(), &stat.counts, report.total.code)),
+            .map(|(language, counts)| row(language.name(), counts, report.total.code)),
     );
     rows.push(row("Total", &report.total, report.total.code));
 
