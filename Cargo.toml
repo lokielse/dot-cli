@@ -6,6 +6,10 @@ rust-version = "1.88"
 description = "Count code by language in a fast, modern terminal UI"
 repository = "https://github.com/lokielse/dot-cli"
 readme = "README.md"
+license = "MIT"
+keywords = ["cloc", "sloc", "tokei", "tui", "statistics"]
+categories = ["command-line-utilities", "development-tools"]
+exclude = ["docs/", ".github/"]
 
 [lib]
 name = "dot_cli"
