@@ -121,3 +121,49 @@ fn closed_pipe_is_not_a_panic() {
     assert!(child.wait().unwrap().success());
     assert_eq!(errors, "");
 }
+
+/// Runs `dot` in a pseudo-terminal, types `input` and returns the raw output.
+#[cfg(target_os = "macos")]
+fn in_terminal(dir: &Path, input: &str) -> String {
+    use std::io::Write;
+    let mut child = std::process::Command::new("script")
+        .args(["-q", "/dev/null", "sh", "-c"])
+        .arg("stty rows 30 cols 110; \"$0\"; stty -a")
+        .arg(assert_cmd::cargo::cargo_bin("dot"))
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for key in input.chars() {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        write!(stdin, "{key}").unwrap();
+        stdin.flush().unwrap();
+    }
+    let mut output = Vec::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_end(&mut output)
+        .unwrap();
+    child.wait().unwrap();
+    String::from_utf8_lossy(&output).into_owned()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn terminal_shows_the_interface_and_is_restored() {
+    let dir = project();
+    let output = in_terminal(dir.path(), "\rq");
+    assert!(output.contains("\x1b[?1049h"), "{output}");
+    assert!(output.contains("a.rs"), "{output}");
+    assert!(output.contains("\x1b[?1049l"), "{output}");
+    assert!(output.contains("\x1b[?1000l"), "{output}");
+    let settings = output.rsplit("speed").next().unwrap();
+    assert!(
+        settings.contains(" icanon") && settings.contains(" echo "),
+        "{settings}"
+    );
+}

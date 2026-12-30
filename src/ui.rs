@@ -352,9 +352,13 @@ fn draw_table(frame: &mut Frame, app: &App, layout: &Layout, depth: Depth) {
                         put(frame, marker, Line::from("▌".green()));
                     }
                     let room = usize::from(area.width).saturating_sub(2);
+                    let name = match app.view {
+                        View::Languages => row.name.clone(),
+                        View::Files(_) => keep_tail(&row.name, room),
+                    };
                     Line::from(vec![
                         Span::styled("● ", Style::new().fg(palette::color(row.language, depth))),
-                        Span::raw(keep_tail(&row.name, room)),
+                        Span::raw(name),
                     ])
                 }
                 _ => {
@@ -667,6 +671,13 @@ mod tests {
             &screen(&app, 80, 24),
             &format!("f{:03}.rs", 200 - page)
         ));
+    }
+
+    #[test]
+    fn long_language_names_keep_their_start() {
+        let mut app = empty();
+        app.ingest([file(LanguageType::AssemblyGAS, "a.S", 1_000_000)]);
+        assert!(has(&screen(&app, 26, 12), "● GNU St"));
     }
 
     #[test]

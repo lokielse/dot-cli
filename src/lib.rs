@@ -8,4 +8,5 @@ pub mod palette;
 mod palette_data;
 pub mod plain;
 pub mod scan;
+pub mod tui;
 pub mod ui;

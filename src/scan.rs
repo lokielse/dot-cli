@@ -2,13 +2,15 @@
 
 use std::{
     ffi::OsStr,
+    panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver},
     },
     thread,
+    time::{Duration, Instant},
 };
 
 use ignore::{DirEntry, WalkBuilder, WalkState};
@@ -48,9 +50,15 @@ pub enum ScanEvent {
 pub struct Scan {
     pub events: Receiver<ScanEvent>,
     cancelled: Arc<AtomicBool>,
+    elapsed: Arc<OnceLock<Duration>>,
 }
 
 impl Scan {
+    /// How long the scan took. Known once `events` has disconnected.
+    pub fn elapsed(&self) -> Option<Duration> {
+        self.elapsed.get().copied()
+    }
+
     /// Asks the walker threads to stop, without waiting for them.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
@@ -62,6 +70,9 @@ pub fn start(root: PathBuf, all: bool) -> Scan {
     let (sender, events) = mpsc::channel();
     let cancelled = Arc::new(AtomicBool::new(false));
     let stop = Arc::clone(&cancelled);
+    let elapsed = Arc::new(OnceLock::new());
+    let finished = Arc::clone(&elapsed);
+    let started = Instant::now();
 
     thread::spawn(move || {
         let walker = WalkBuilder::new(&root)
@@ -91,9 +102,16 @@ pub fn start(root: PathBuf, all: bool) -> Scan {
                 }
             })
         });
+        let _ = finished.set(started.elapsed());
+        // Closing the channel tells the receiver that the scan is over.
+        drop(sender);
     });
 
-    Scan { events, cancelled }
+    Scan {
+        events,
+        cancelled,
+        elapsed,
+    }
 }
 
 /// Scans `root` and waits for the result.
@@ -120,7 +138,9 @@ fn count(entry: DirEntry, root: &Path, config: &Config) -> Option<ScanEvent> {
     }
     let language = LanguageType::from_path(entry.path(), config)?;
     let path = relative(entry.path(), root);
-    let Ok(parsed) = language.parse(entry.into_path(), config) else {
+    // One file that trips the parser must not end the scan.
+    let parse = || language.parse(entry.into_path(), config);
+    let Ok(Ok(parsed)) = panic::catch_unwind(AssertUnwindSafe(parse)) else {
         return Some(ScanEvent::Skipped);
     };
     // Code embedded in another language counts toward the file that holds it.
@@ -277,6 +297,23 @@ mod tests {
         let dir = tree(&["a.rs"]);
         let report = scan(&dir.path().join("a.rs"), false);
         assert_eq!(paths(&report), ["a.rs"]);
+    }
+
+    #[test]
+    fn elapsed_is_known_when_the_events_end() {
+        let dir = tree(&["a.rs"]);
+        let scan = start(dir.path().to_path_buf(), false);
+        assert_eq!(scan.events.iter().count(), 1);
+        assert!(scan.elapsed().is_some());
+    }
+
+    #[test]
+    fn cancelled_scan_ends_early() {
+        let names: Vec<_> = (0..2000).map(|i| format!("{i}.rs")).collect();
+        let dir = tree(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let scan = start(dir.path().to_path_buf(), false);
+        scan.cancel();
+        assert!(scan.events.iter().count() < 2000);
     }
 
     #[cfg(unix)]

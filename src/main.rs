@@ -1,10 +1,10 @@
 use std::{
-    io::{self, BufWriter, ErrorKind, Write},
+    io::{self, BufWriter, ErrorKind, IsTerminal, Write},
     process::ExitCode,
 };
 
 use clap::Parser;
-use dot_cli::{cli::Args, plain, scan};
+use dot_cli::{cli::Args, plain, scan, tui};
 
 fn main() -> ExitCode {
     let args = Args::parse();
@@ -22,6 +22,10 @@ fn run(args: &Args) -> Result<(), String> {
         .path
         .canonicalize()
         .map_err(|error| format!("{}: {}", args.path.display(), describe(&error)))?;
+
+    if io::stdin().is_terminal() && io::stdout().is_terminal() {
+        return tui::run(root, args.all).map_err(|error| describe(&error));
+    }
 
     let report = scan::run(root, args.all);
     if report.skipped > 0 {
