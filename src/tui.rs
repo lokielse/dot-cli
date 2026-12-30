@@ -37,7 +37,8 @@ pub fn run(root: PathBuf, all: bool) -> io::Result<()> {
     let app = App::new(display_root(&root, home.as_deref()));
     let scan = scan::start(root, all);
 
-    let mut terminal = ratatui::try_init()?;
+    // A failure halfway through may leave the terminal in raw mode.
+    let mut terminal = ratatui::try_init().inspect_err(|_| ratatui::restore())?;
     keep_background_panics_off_the_screen();
     let result = execute!(io::stdout(), EnableMouseCapture)
         .and_then(|()| event_loop(&mut terminal, app, &scan));

@@ -7,7 +7,7 @@ use std::{
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver},
+        mpsc::{self, Receiver, Sender},
     },
     thread,
     time::{Duration, Instant},
@@ -75,33 +75,17 @@ pub fn start(root: PathBuf, all: bool) -> Scan {
     let started = Instant::now();
 
     thread::spawn(move || {
-        let walker = WalkBuilder::new(&root)
-            .standard_filters(!all)
-            .require_git(false)
-            .follow_links(false)
-            .threads(thread::available_parallelism().map_or(1, |n| n.get()))
-            .filter_entry(move |entry| all || !is_excluded(entry))
-            .build_parallel();
-
-        walker.run(|| {
-            let sender = sender.clone();
-            let stop = &stop;
-            let root = &root;
-            let config = Config::default();
-            Box::new(move |entry| {
-                if stop.load(Ordering::Relaxed) {
-                    return WalkState::Quit;
-                }
-                let event = match entry {
-                    Ok(entry) => count(entry, root, &config),
-                    Err(_) => Some(ScanEvent::Skipped),
-                };
-                match event.map(|event| sender.send(event)) {
-                    Some(Err(_)) => WalkState::Quit,
-                    _ => WalkState::Continue,
-                }
-            })
-        });
+        let ignore_files = if all {
+            IgnoreFiles::Skip
+        } else {
+            IgnoreFiles::Apply
+        };
+        let found = walk(&root, all, ignore_files, &sender, &stop);
+        // Rules that leave nothing of the directory the user named are about
+        // its surroundings, or hide generated output that was asked for.
+        if !found && !all {
+            walk(&root, all, IgnoreFiles::Skip, &sender, &stop);
+        }
         let _ = finished.set(started.elapsed());
         // Closing the channel tells the receiver that the scan is over.
         drop(sender);
@@ -112,6 +96,60 @@ pub fn start(root: PathBuf, all: bool) -> Scan {
         cancelled,
         elapsed,
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IgnoreFiles {
+    Apply,
+    Skip,
+}
+
+/// Sends an event for every file that counts. Returns whether there was any.
+fn walk(
+    root: &Path,
+    all: bool,
+    ignore_files: IgnoreFiles,
+    sender: &Sender<ScanEvent>,
+    stop: &AtomicBool,
+) -> bool {
+    let apply = ignore_files == IgnoreFiles::Apply;
+    // Inside a repository its rules apply up to its top, as in Git. Elsewhere,
+    // only the rules within `root` do.
+    let in_repository = root.ancestors().any(|dir| dir.join(".git").exists());
+    let walker = WalkBuilder::new(root)
+        .standard_filters(apply)
+        .hidden(!all)
+        .parents(apply && in_repository)
+        .require_git(in_repository)
+        .follow_links(false)
+        .threads(thread::available_parallelism().map_or(1, |n| n.get()))
+        .filter_entry(move |entry| all || !is_excluded(entry))
+        .build_parallel();
+
+    let found = AtomicBool::new(false);
+    walker.run(|| {
+        let sender = sender.clone();
+        let found = &found;
+        let config = Config::default();
+        Box::new(move |entry| {
+            if stop.load(Ordering::Relaxed) {
+                return WalkState::Quit;
+            }
+            let event = match entry {
+                Ok(entry) => count(entry, root, &config),
+                Err(_) => Some(ScanEvent::Skipped),
+            };
+            let Some(event) = event else {
+                return WalkState::Continue;
+            };
+            found.store(true, Ordering::Relaxed);
+            match sender.send(event) {
+                Ok(()) => WalkState::Continue,
+                Err(_) => WalkState::Quit,
+            }
+        })
+    });
+    found.into_inner()
 }
 
 /// Scans `root` and waits for the result.
@@ -290,6 +328,49 @@ mod tests {
             let report = scan(&dir.path().join(name), false);
             assert_eq!(paths(&report), ["a.rs"], "{name}");
         }
+    }
+
+    #[test]
+    fn rules_that_hide_all_of_the_named_root_are_dropped() {
+        // As written by Python's venv, and by tools that hide their output.
+        for own in ["*\n", "*\n!.gitignore\n"] {
+            let dir = tree(&["gen/a.rs"]);
+            write(dir.path(), "gen/.gitignore", own);
+            assert_eq!(paths(&scan(&dir.path().join("gen"), false)), ["a.rs"]);
+        }
+        for parent in ["/gen", "gen/", "gen/*", "gen/**", "**/gen/**", "*"] {
+            let dir = tree(&["gen/a.rs", "gen/node_modules/a.rs", ".git/HEAD"]);
+            write(dir.path(), ".gitignore", parent);
+            let report = scan(&dir.path().join("gen"), false);
+            assert_eq!(paths(&report), ["a.rs"], "{parent}");
+        }
+    }
+
+    #[test]
+    fn rules_of_the_repository_apply_to_its_subdirectories() {
+        let dir = tree(&["src/a.rs", "src/gen/a.rs", ".git/HEAD"]);
+        write(dir.path(), ".gitignore", "gen/\n");
+        assert_eq!(paths(&scan(&dir.path().join("src"), false)), ["a.rs"]);
+    }
+
+    #[test]
+    fn rules_from_outside_the_repository_do_not_apply() {
+        for outside in ["*", "src/"] {
+            let dir = tree(&["proj/src/a.rs", "proj/gen/a.rs", "proj/.git/HEAD"]);
+            write(dir.path(), ".gitignore", outside);
+            write(dir.path(), "proj/.gitignore", "gen/\n");
+            let report = scan(&dir.path().join("proj"), false);
+            assert_eq!(paths(&report), ["src/a.rs"], "{outside}");
+        }
+    }
+
+    #[test]
+    fn rules_above_a_plain_directory_do_not_apply() {
+        let dir = tree(&["notes/a.rs", "notes/gen/a.rs"]);
+        write(dir.path(), ".gitignore", "*\n");
+        write(dir.path(), "notes/.gitignore", "gen/\n");
+        let report = scan(&dir.path().join("notes"), false);
+        assert_eq!(paths(&report), ["a.rs"]);
     }
 
     #[test]
