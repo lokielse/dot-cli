@@ -17,7 +17,7 @@ It counted 28 million lines in 0.8 seconds.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/languages-dark.png">
-  <img src="docs/images/languages-light.png" width="860" alt="dot in a terminal: totals for code, files, lines, comments and blanks, a donut chart by language and a sortable table of eleven languages">
+  <img src="docs/images/languages-light.png" width="860" alt="dot in a terminal: totals for code, files, lines, comments and blanks, a donut chart by language and a sortable table of languages">
 </picture>
 
 </div>
@@ -44,7 +44,7 @@ no line counts, and only for code you have pushed.
 - 🧾 **JSON or plain text**, to standard output or a file
 
 <div align="center">
-<img src="docs/images/files.png" width="860" alt="The Rust files of a project, sorted by lines of code, with the third one selected">
+<img src="docs/images/files.png" width="860" alt="The Rust files of dot itself, sorted by lines of code, with the third one selected">
 </div>
 
 ## Install
@@ -88,9 +88,9 @@ dot | head                          # plain text in a pipe
 
 ```json
 {
-  "total": { "files": 213, "lines": 47943, "code": 38897, "comments": 4557, "blanks": 4489 },
+  "total": { "files": 18, "lines": 3329, "code": 2722, "comments": 273, "blanks": 334 },
   "languages": [
-    { "name": "Rust", "percent": 91.52, "files": 165, "lines": 43024, "code": 35600, "comments": 3490, "blanks": 3934 }
+    { "name": "Rust", "percent": 98.53, "files": 15, "lines": 3064, "code": 2682, "comments": 110, "blanks": 272 }
   ],
   "unreadable": 0
 }
