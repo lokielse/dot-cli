@@ -1,0 +1,8 @@
+# Rust build output
+/target
+
+# Superpowers implementation plans (local working notes)
+docs/superpowers/plans/
+
+# macOS
+.DS_Store
